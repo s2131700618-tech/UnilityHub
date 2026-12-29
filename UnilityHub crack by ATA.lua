@@ -1286,7 +1286,7 @@ local AutoSellToggle = Farm:CreateToggle({
 
 								Rayfield:Notify({
 									Title = "Auto Sell",
-									Content = "已觸發 Add Items（" .. tostring(currentOres) .. " 個礦石）",
+									Content = "Successfully sold " .. oreCount .. " ores."",
 									Duration = 3,
 									Image = "box",
 								})
@@ -1294,8 +1294,8 @@ local AutoSellToggle = Farm:CreateToggle({
 							elseif os.clock() - lastErrTime >= 5 then
 								lastErrTime = os.clock()
 								Rayfield:Notify({
-									Title = "Auto Sell Error",
-									Content = "找不到你自己的 CargoVolume",
+									Title = "No working CargoVolume with ProximityPrompt found! Make sure someone has built an unloader.",
+									Content = "",
 									Duration = 3,
 									Image = "circle-x",
 								})
