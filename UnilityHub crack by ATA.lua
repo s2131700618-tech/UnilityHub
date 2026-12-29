@@ -119,7 +119,6 @@ if game.PlaceId == 18680867089 then
 		end)
 		task.wait(0.15)
 		triggerAddItemsPrompt(targetNode)
-		task.wait(2.0)
 
 		if character and character:FindFirstChild("HumanoidRootPart") then
 			pcall(function()
@@ -527,7 +526,7 @@ if game.PlaceId == 18680867089 then
 	local DividerCredits = Credits:CreateDivider()
 	local VersionSection = Credits:CreateSection("📄 Changelog")
 	Credits:CreateParagraph({
-		Title = "Updated 3/29/2026",
+		Title = "Updated 12/29/2026",
 		Content = "• Added Anti-Cheat Bypass"
 	})
 
@@ -1199,7 +1198,6 @@ if game.PlaceId == 18680867089 then
 									end)
 									task.wait(0.15)
 									triggerAddItemsPrompt(targetNode)
-									task.wait(2.0)
 
 									if character and character:FindFirstChild("HumanoidRootPart") then
 										pcall(function()
