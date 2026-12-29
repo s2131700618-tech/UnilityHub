@@ -346,97 +346,143 @@ if game.PlaceId == 18680867089 then
     
     local Section = Misc:CreateSection("Misc Area")
     
+-- === 你原本腳本裡的 CargoVolume 搜尋與 Add Items 觸發邏輯 ===
+local function findMyCargoVolume()
+	local factoryGrid = workspace:FindFirstChild("FactoryGridItemsClient")
+	if not factoryGrid then
+		return nil
+	end
+
+	local myName = game:GetService("Players").LocalPlayer.Name
+	local myBranch = factoryGrid:FindFirstChild(myName)
+	if myBranch then
+		local directCargo = myBranch:FindFirstChild("CargoVolume")
+		if directCargo then
+			return directCargo
+		end
+		local deepCargo = myBranch:FindFirstChild("CargoVolume", true)
+		if deepCargo then
+			return deepCargo
+		end
+	end
+	return nil
+end
+
+local function getNodeCFrame(node)
+	if node:IsA("BasePart") then
+		return node.CFrame * CFrame.new(0, 2, 0)
+	elseif node:IsA("Model") then
+		if node.PrimaryPart then
+			return node.PrimaryPart.CFrame * CFrame.new(0, 2, 0)
+		end
+		for _, desc in ipairs(node:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				return desc.CFrame * CFrame.new(0, 2, 0)
+			end
+		end
+		local ok, pivot = pcall(function()
+			return node:GetPivot()
+		end)
+		if ok and typeof(pivot) == "CFrame" then
+			return pivot * CFrame.new(0, 2, 0)
+		end
+	end
+	return nil
+end
+
+local function triggerAddItemsPrompt(node)
+	for _, desc in ipairs(node:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and desc.Enabled then
+			if tostring(desc.ActionText) == "Add Items" then
+				pcall(function()
+					fireproximityprompt(desc)
+				end)
+			end
+		end
+	end
+end
+
+-- === 替換原本下面的 AutoSellToggle ===
 local AutoSellToggle = Farm:CreateToggle({
-        Name = "Auto Sell",
-        CurrentValue = false,
-        Flag = "AutoSellToggle",
-        Callback = function(state)
-            autoSellEnabled = state
-            if not autoSellEnabled then
-                autoSellThread = nil
-                return
-            end
+	Name = "Auto Sell",
+	CurrentValue = false,
+	Flag = "AutoSellToggle",
+	Callback = function(state)
+		autoSellEnabled = state
+		if not autoSellEnabled then
+			autoSellThread = nil
+			return
+		end
 
-            if not autoSellThread then
-                autoSellThread = task.spawn(function()
-                    local Players = game:GetService("Players")
-                    local lastErrTime = 0
+		if not autoSellThread then
+			autoSellThread = task.spawn(function()
+				local Players = game:GetService("Players")
+				local lastErrTime = 0
 
-                    while autoSellEnabled do
-                        local player = Players.LocalPlayer
-                        local character = player and player.Character
-                        local hrp = character and character:FindFirstChild("HumanoidRootPart")
+				while autoSellEnabled do
+					local player = Players.LocalPlayer
+					local character = player and player.Character
+					local hrp = character and character:FindFirstChild("HumanoidRootPart")
 
-                        if hrp and hrp:IsA("BasePart") then
-                            local currentOres = 0
-                            local playerWorkspace = workspace:FindFirstChild(player.Name)
-                            local orePackCargo = playerWorkspace and playerWorkspace:FindFirstChild("OrePackCargo")
-                            if orePackCargo then
-                                for _, child in ipairs(orePackCargo:GetChildren()) do
-                                    if not child:IsA("Weld") and not child:IsA("Motor6D") and not child:IsA("Attachment") then
-                                        currentOres += 1
-                                    end
-                                end
-                            end
+					if hrp and hrp:IsA("BasePart") then
+						-- 計算背包內礦石數量
+						local currentOres = 0
+						local playerWorkspace = workspace:FindFirstChild(player.Name)
+						local orePackCargo = playerWorkspace and playerWorkspace:FindFirstChild("OrePackCargo")
+						if orePackCargo then
+							for _, child in ipairs(orePackCargo:GetChildren()) do
+								if not child:IsA("Weld") and not child:IsA("Motor6D") and not child:IsA("Attachment") then
+									currentOres += 1
+								end
+							end
+						end
 
-                            if currentOres >= autoSellOreCount then
-                                local clientGrid = workspace:FindFirstChild("FactoryGridItemsClient")
-                                local myClient = clientGrid and clientGrid:FindFirstChild(player.Name)
-                                local myCargo = myClient and (myClient:FindFirstChild("CargoVolume") or myClient:FindFirstChild("CargoVolume", true))
+						-- 達到設定容量時觸發你的 CargoVolume 傳送與 Add Items
+						if currentOres >= autoSellOreCount then
+							local targetNode = findMyCargoVolume()
+							local targetCf = targetNode and getNodeCFrame(targetNode)
 
-                                local targetPrompt = nil
-                                if myCargo then
-                                    targetPrompt = myCargo:FindFirstChild("CargoPrompt", true) or myCargo:FindFirstChildOfClass("ProximityPrompt")
-                                    if not targetPrompt then
-                                        for _, desc in ipairs(myCargo:GetDescendants()) do
-                                            if desc:IsA("ProximityPrompt") then
-                                                targetPrompt = desc
-                                                break
-                                            end
-                                        end
-                                    end
-                                end
+							if targetNode and targetCf then
+								local oldCFrame = hrp.CFrame
+								pcall(function()
+									character:PivotTo(targetCf)
+								end)
+								task.wait(0.15)
+								triggerAddItemsPrompt(targetNode)
+								task.wait(2.0) -- 停留 2 秒再傳回
 
-                                if myCargo and myCargo:IsA("BasePart") and targetPrompt then
-                                    local oldCFrame = hrp.CFrame
-                                    hrp.CFrame = myCargo.CFrame * CFrame.new(0, 2, 0)
-                                    task.wait(0.2)
-                                    targetPrompt.HoldDuration = 0
-                                    pcall(function()
-                                        fireproximityprompt(targetPrompt)
-                                    end)
-                                    task.wait(1.5)
+								if character and character:FindFirstChild("HumanoidRootPart") then
+									pcall(function()
+										character:PivotTo(oldCFrame)
+									end)
+								end
 
-                                    if hrp.Parent then
-                                        hrp.CFrame = oldCFrame
-                                    end
+								Rayfield:Notify({
+									Title = "Auto Sell",
+									Content = "已觸發 Add Items（" .. tostring(currentOres) .. " 個礦石）",
+									Duration = 3,
+									Image = "box",
+								})
+								task.wait(2)
+							elseif os.clock() - lastErrTime >= 5 then
+								lastErrTime = os.clock()
+								Rayfield:Notify({
+									Title = "Auto Sell Error",
+									Content = "找不到你自己的 CargoVolume",
+									Duration = 3,
+									Image = "circle-x",
+								})
+							end
+						end
+					end
 
-                                    Rayfield:Notify({
-                                        Title = "Auto Sell",
-                                        Content = "Sold " .. tostring(currentOres) .. " ores successfully!",
-                                        Duration = 3,
-                                        Image = "box",
-                                    })
-                                    task.wait(2)
-                                elseif os.clock() - lastErrTime >= 5 then
-                                    lastErrTime = os.clock()
-                                    Rayfield:Notify({
-                                        Title = "Auto Sell Error",
-                                        Content = "Your CargoVolume or CargoPrompt was not found.",
-                                        Duration = 3,
-                                        Image = "circle-x",
-                                    })
-                                end
-                            end
-                        end
-
-                        task.wait(0.5)
-                    end
-                    autoSellThread = nil
-                end)
-            end
-        end,
-    })
+					task.wait(0.5)
+				end
+				autoSellThread = nil
+			end)
+		end
+	end,
+})
     
     -- Waypoint System for Mobile
     local MobileWaypointSection = MobileSupport:CreateSection("ğŸ“ Waypoint System")
