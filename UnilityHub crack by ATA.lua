@@ -346,88 +346,94 @@ if game.PlaceId == 18680867089 then
     
     local Section = Misc:CreateSection("Misc Area")
     
-    -- 修正後的 SellOreButton 段落（可直接替換原本的 SellOreButton）
-    local SellOreButton = MobileSupport:CreateButton({
-        Name = "Sell Ore",
-        Callback = function()
-            local player = game:GetService("Players").LocalPlayer
-            local character = player.Character or player.CharacterAdded:Wait()
-            local hrp = character:WaitForChild("HumanoidRootPart")
-            local savedCFrame = hrp.CFrame
+local AutoSellToggle = Farm:CreateToggle({
+        Name = "Auto Sell",
+        CurrentValue = false,
+        Flag = "AutoSellToggle",
+        Callback = function(state)
+            autoSellEnabled = state
+            if not autoSellEnabled then
+                autoSellThread = nil
+                return
+            end
 
-            local cargoPrompt = nil
-            local positionCargoVolume = nil
+            if not autoSellThread then
+                autoSellThread = task.spawn(function()
+                    local Players = game:GetService("Players")
+                    local lastErrTime = 0
 
-            local factoryGridItemsServer = game:GetService("Workspace"):FindFirstChild("FactoryGridItemsServer")
-            local factoryGridItemsClient = game:GetService("Workspace"):FindFirstChild("FactoryGridItemsClient")
+                    while autoSellEnabled do
+                        local player = Players.LocalPlayer
+                        local character = player and player.Character
+                        local hrp = character and character:FindFirstChild("HumanoidRootPart")
 
-            if factoryGridItemsServer then
-                for _, folder in pairs(factoryGridItemsServer:GetChildren()) do
-                    if folder:IsA("Folder") then
-                        local cargoVolume = folder:FindFirstChild("CargoVolume") or folder:FindFirstChild("Unloader") or folder:FindFirstChild("CargoVolume", true)
-                        if cargoVolume then
-                            local foundPrompt = cargoVolume:FindFirstChild("CargoPrompt") or cargoVolume:FindFirstChildOfClass("ProximityPrompt") or cargoVolume:FindFirstChild("CargoPrompt", true)
-                            if not foundPrompt then
-                                for _, desc in pairs(cargoVolume:GetDescendants()) do
-                                    if desc:IsA("ProximityPrompt") then
-                                        foundPrompt = desc
-                                        break
+                        if hrp and hrp:IsA("BasePart") then
+                            local currentOres = 0
+                            local playerWorkspace = workspace:FindFirstChild(player.Name)
+                            local orePackCargo = playerWorkspace and playerWorkspace:FindFirstChild("OrePackCargo")
+                            if orePackCargo then
+                                for _, child in ipairs(orePackCargo:GetChildren()) do
+                                    if not child:IsA("Weld") and not child:IsA("Motor6D") and not child:IsA("Attachment") then
+                                        currentOres += 1
                                     end
                                 end
                             end
 
-                            if foundPrompt and factoryGridItemsClient then
-                                local clientFolder = factoryGridItemsClient:FindFirstChild(folder.Name)
-                                local clientSubFolder = clientFolder and clientFolder:FindFirstChild(folder.Name)
-                                if clientSubFolder then
-                                    positionCargoVolume = (clientSubFolder:FindFirstChild("Unloader1") and clientSubFolder.Unloader1:FindFirstChild("CargoVolume")) or clientSubFolder:FindFirstChild("CargoVolume", true)
+                            if currentOres >= autoSellOreCount then
+                                local clientGrid = workspace:FindFirstChild("FactoryGridItemsClient")
+                                local myClient = clientGrid and clientGrid:FindFirstChild(player.Name)
+                                local myCargo = myClient and (myClient:FindFirstChild("CargoVolume") or myClient:FindFirstChild("CargoVolume", true))
+
+                                local targetPrompt = nil
+                                if myCargo then
+                                    targetPrompt = myCargo:FindFirstChild("CargoPrompt", true) or myCargo:FindFirstChildOfClass("ProximityPrompt")
+                                    if not targetPrompt then
+                                        for _, desc in ipairs(myCargo:GetDescendants()) do
+                                            if desc:IsA("ProximityPrompt") then
+                                                targetPrompt = desc
+                                                break
+                                            end
+                                        end
+                                    end
                                 end
-                                if positionCargoVolume then
-                                    cargoPrompt = foundPrompt
-                                    break
+
+                                if myCargo and myCargo:IsA("BasePart") and targetPrompt then
+                                    local oldCFrame = hrp.CFrame
+                                    hrp.CFrame = myCargo.CFrame * CFrame.new(0, 2, 0)
+                                    task.wait(0.2)
+                                    targetPrompt.HoldDuration = 0
+                                    pcall(function()
+                                        fireproximityprompt(targetPrompt)
+                                    end)
+                                    task.wait(1.5)
+
+                                    if hrp.Parent then
+                                        hrp.CFrame = oldCFrame
+                                    end
+
+                                    Rayfield:Notify({
+                                        Title = "Auto Sell",
+                                        Content = "Sold " .. tostring(currentOres) .. " ores successfully!",
+                                        Duration = 3,
+                                        Image = "box",
+                                    })
+                                    task.wait(2)
+                                elseif os.clock() - lastErrTime >= 5 then
+                                    lastErrTime = os.clock()
+                                    Rayfield:Notify({
+                                        Title = "Auto Sell Error",
+                                        Content = "Your CargoVolume or CargoPrompt was not found.",
+                                        Duration = 3,
+                                        Image = "circle-x",
+                                    })
                                 end
                             end
                         end
-                    end
-                end
-            end
 
-            if cargoPrompt and positionCargoVolume then
-                local oreCount = 0
-                local playerWorkspace = game:GetService("Workspace"):FindFirstChild(player.Name)
-                local orePackCargo = playerWorkspace and playerWorkspace:FindFirstChild("OrePackCargo")
-                if orePackCargo then
-                    for _, child in pairs(orePackCargo:GetChildren()) do
-                        if not child:IsA("Weld") and not child:IsA("Motor6D") and not child:IsA("Attachment") then
-                            oreCount += 1
-                        end
+                        task.wait(0.5)
                     end
-                end
-
-                hrp.CFrame = positionCargoVolume.CFrame * CFrame.new(0, 3, 0)
-                task.wait(0.3)
-                cargoPrompt.HoldDuration = 0
-                pcall(function()
-                    fireproximityprompt(cargoPrompt)
+                    autoSellThread = nil
                 end)
-                task.wait(0.3)
-                if hrp.Parent then
-                    hrp.CFrame = savedCFrame
-                end
-
-                Rayfield:Notify({
-                    Title = "Ore Sold",
-                    Content = "Successfully sold " .. oreCount .. " ores.",
-                    Duration = 3,
-                    Image = "check-circle",
-                })
-            else
-                Rayfield:Notify({
-                    Title = "Error",
-                    Content = "No working CargoVolume with ProximityPrompt found! Make sure someone has built an unloader.",
-                    Duration = 3,
-                    Image = "circle-x",
-                })
             end
         end,
     })
